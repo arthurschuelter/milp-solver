@@ -27,13 +27,14 @@ def trindade_random_instance(n: int, dist: str = "I", seed: int | None = None):
 
 
 FLOW_MODELS = [
-    ("liao2008", flow_instances.example1, flow_instances.random_instance, liao_solve),
-    ("damodaran2004", flow_instances.example1, flow_instances.random_instance,
-     damodaran_solve),
+    ("liao2008", (flow_instances.example1, flow_instances.example2),
+     flow_instances.random_instance, liao_solve),
+    ("damodaran2004", (flow_instances.example1, flow_instances.example2),
+     flow_instances.random_instance, damodaran_solve),
 ]
 
 BATCH_MODELS = [
-    (f"trindade2021-{m}", batch_instances.example_fig4, trindade_random_instance,
+    (f"trindade2021-{m}", (batch_instances.example_fig4,), trindade_random_instance,
      partial(trindade_solve, model=m))
     for m in ("milp1", "milp1+", "flow")
 ]
@@ -47,8 +48,8 @@ def _fmt_window(start: float, end: float) -> str:
     return f"[{start:g},{end:g})"
 
 
-def _cases(example, random_instance):
-    return [example()]# + [random_instance(8, d, seed=0) for d in ("I", "II", "III")]
+def _cases(examples, random_instance):
+    return [ex() for ex in examples]# + [random_instance(8, d, seed=0) for d in ("I", "II", "III")]
 
 
 def _print_schedule(batches):
@@ -84,7 +85,7 @@ def _run_models(models):
         for inst in _cases(example, random_instance):
             try:
                 r = solve(inst, time_limit=60, verbose=True)
-            except Exception as exc:  # keep going while a model is under construction
+            except Exception as exc: 
                 results.append((model_name, inst, None, exc))
             else:
                 results.append((model_name, inst, r, None))
