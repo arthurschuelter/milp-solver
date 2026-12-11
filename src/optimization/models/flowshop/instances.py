@@ -24,7 +24,7 @@ class Instance:
     
     @property
     def K(self) -> int:
-        return 10
+        return self.n
 
     @property
     def M(self) -> int:
@@ -36,13 +36,32 @@ class Instance:
 
 
 def example1() -> Instance:
-    """Table 1 of the paper. Optimal Cmax = 45."""
+    """
+    Table 1 of the paper. 
+    - Optimal Cmax = 45.
+    """
     return Instance(
         p={1: [10, 2, 6, 15, 7, 9, 3, 10, 10, 6],
            2: [14, 9, 10, 1, 12, 4, 5, 8, 5, 9]},
         s=[5, 2, 3, 4, 5, 3, 5, 1, 4, 4],
         S=(10, 10),
         name="example1",
+    )
+
+
+def example2() -> Instance:
+    """
+    Harder 13-job instance.
+     - Mixed job sizes 
+     - Competing M1/M2 bottlenecks). 
+     - Optimal Cmax = 155.
+    """
+    return Instance(
+        p={1: [4, 6, 6, 24, 11, 48, 43, 20, 17, 39, 14, 39, 3],
+           2: [38, 44, 11, 28, 41, 26, 47, 33, 24, 35, 29, 33, 18]},
+        s=[1, 7, 1, 3, 4, 3, 4, 4, 5, 2, 5, 2, 2],
+        S=(12, 12),
+        name="example2",
     )
 
 
@@ -64,6 +83,7 @@ def random_instance(n: int, dist: str = "I", seed: int | None = None,
 
 INSTANCES = {
     "example1": example1,
+    "example2": example2,
 }
 
 
