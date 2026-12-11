@@ -1,4 +1,5 @@
 import argparse
+from collections import defaultdict
 from functools import partial
 
 import gurobipy as gp
@@ -66,16 +67,20 @@ def _print_schedule(batches):
 
 
 def _print_results(results):
-    """Print one summary + schedule block per (model, instance) result."""
-    print()
-    for model_name, inst, r, exc in results:
-        label = f"{model_name}/{inst.name}"
-        if r is not None:
-            r.printResults(inst, model_name, _print_schedule)
+    """Print summary + schedule blocks grouped by problem instance."""
+    by_instance: dict[str, list] = defaultdict(list)
+    for entry in results:
+        by_instance[entry[1].name].append(entry)
 
-        if exc is not None:
-            print(f"{label}  |  ERROR  |  {type(exc).__name__}: {exc}\n")
-            continue
+    for inst_name, group in by_instance.items():
+        print(f"\n--- {inst_name} ---")
+        for model_name, inst, r, exc in group:
+            label = f"{model_name}/{inst.name}"
+            if r is not None:
+                r.printResults(inst, model_name, _print_schedule)
+
+            if exc is not None:
+                print(f"{label}  |  ERROR  |  {type(exc).__name__}: {exc}\n")
 
 
 def _run_models(models):
