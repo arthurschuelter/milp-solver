@@ -38,6 +38,7 @@ class Instance:
 def example1() -> Instance:
     """
     Table 1 of the paper. 
+    - Jobs = 10
     - Optimal Cmax = 45.
     """
     return Instance(
@@ -51,9 +52,8 @@ def example1() -> Instance:
 
 def example2() -> Instance:
     """
-    Harder 13-job instance.
-     - Mixed job sizes 
-     - Competing M1/M2 bottlenecks). 
+    Random instance 2.
+     - Jobs = 13
      - Optimal Cmax = 155.
     """
     return Instance(
@@ -62,6 +62,36 @@ def example2() -> Instance:
         s=[1, 7, 1, 3, 4, 3, 4, 4, 5, 2, 5, 2, 2],
         S=(12, 12),
         name="example2",
+    )
+
+
+def example3() -> Instance:
+    """
+    Random instance 3.
+     - Jobs = 20
+     - Optimal Cmax = 240.
+    """
+    return Instance(
+        p={1: [11, 37, 46, 19, 4, 37, 28, 11, 4, 46, 46, 19, 11, 37, 28, 4, 4, 28, 37, 28],
+           2: [40, 13, 22, 13, 31, 13, 40, 22, 49, 5, 40, 22, 31, 13, 40, 22, 49, 13, 40, 31]},
+        s=[5, 3, 5, 7, 4, 7, 2, 2, 7, 5, 3, 4, 4, 6, 6, 2, 4, 3, 4, 2],
+        S=(12, 12),
+        name="example3",
+    )
+
+
+def example4() -> Instance:
+    """
+    Random instance 4.
+     - Jobs = 25
+     - Optimal Cmax = 280.
+    """
+    return Instance(
+        p={1: [11, 20, 31, 11, 20, 31, 20, 11, 11, 31, 20, 20, 11, 20, 43, 11, 11, 31, 31, 3, 11, 20, 20, 20, 20],
+           2: [47, 14, 14, 5, 47, 24, 47, 14, 24, 24, 24, 24, 35, 5, 14, 24, 35, 24, 24, 14, 35, 14, 47, 14, 47]},
+        s=[7, 6, 5, 7, 8, 6, 3, 3, 2, 7, 4, 8, 8, 3, 6, 7, 6, 3, 5, 3, 6, 3, 2, 5, 5],
+        S=(14, 14),
+        name="example4",
     )
 
 
@@ -84,6 +114,8 @@ def random_instance(n: int, dist: str = "I", seed: int | None = None,
 INSTANCES = {
     "example1": example1,
     "example2": example2,
+    "example3": example3,
+    "example4": example4,
 }
 
 
