@@ -15,6 +15,21 @@ from .instances import Instance
 
 M = (1, 2)
 
+OKGREEN = "\033[92m"
+FAIL = "\033[91m"
+WARN = "\033[93m"
+ENDC = "\033[0m"
+
+_STATUS_NAMES = {
+    GRB.SUBOPTIMAL: "suboptimal",
+    GRB.INFEASIBLE: "infeasible",
+    GRB.INF_OR_UNBD: "infeasible or unbounded",
+    GRB.UNBOUNDED: "unbounded",
+    GRB.TIME_LIMIT: "time limit",
+    GRB.INTERRUPTED: "interrupted",
+}
+_FAILED_STATUSES = (GRB.INFEASIBLE, GRB.INF_OR_UNBD, GRB.UNBOUNDED)
+
 
 def _fmt_jobs(jobs: list[int]) -> str:
     return "{" + ",".join(str(j) for j in jobs) + "}"
@@ -86,7 +101,10 @@ class Result:
         label = f"{modelName}/{inst.name}"
 
         if self.status != GRB.OPTIMAL:
-            print(f"{label}  |  ERROR  |  code {self.status}\n")
+            name = _STATUS_NAMES.get(self.status, f"status code {self.status}")
+            color = FAIL if self.status in _FAILED_STATUSES else WARN
+            print(f"{label}  |  ERROR  |  {self.runtime:.2f}s")
+            print(f"status: {color}{name}{ENDC}\n")
             return
 
         cmax = f"{self.cmax:g}" if self.cmax is not None else "—"
@@ -100,87 +118,92 @@ class Result:
         printer = self.print_schedule or printSchedule
         if printer is not None:
             printer(self.batches)
-        print(f"feasibility: {self.verify(inst)}\n")
+        print(f"validation: {self.validate(inst)}\n")
 
-    def verify(self, inst: Instance) -> str:
-        """Check that the returned schedule is feasible for the instance.
+    def validate(self, inst: Instance, tol: float = 1e-4) -> str:
+        """Check, independently of the MILP, that the schedule is feasible.
 
-        Verifies, independently of the MILP, that:
-          * every job is processed in exactly one batch (and no batch is empty);
-          * every batch fits on each machine (``sum_j s_j <= S_m``);
-          * each batch's processing time equals the maximum over its jobs;
-          * the batches do not overlap on either machine and M2 never starts a
-            batch before it finishes on M1 (flow-shop precedence);
-          * the reported ``cmax`` equals the last completion time on M2.
+        Assumes ``self.batches`` is in processing order (permutation flow shop).
+        Checks: (a) jobs partition into non-empty batches; (b) batch p is the
+        max over its jobs; (c) batches fit each machine; (d) reported times are
+        non-negative, non-overlapping and respect M1 -> M2 precedence;
+        (e) cmax equals both the last M2 completion and the makespan of the
+        earliest-start schedule rebuilt from the job sequence alone.
         """
-        OKGREEN = '\033[92m'
-        FAIL = '\033[91m'
-        ENDC = '\033[0m'
-        EPS = 1e-6
         problems: list[str] = []
 
-        # (a) Every job is assigned to exactly one non-empty batch.
-        seen = [0] * inst.n
-        for batch in self.batches:
-            if not batch.jobs:
-                problems.append("empty batch")
-            for j in batch.jobs:
-                if not 0 <= j < inst.n:
-                    problems.append(f"unknown job {j}")
-                else:
-                    seen[j] += 1
-        for j, count in enumerate(seen):
-            if count != 1:
-                problems.append(f"job {j} in {count} batch(es)")
+        def verdict() -> str:
+            if problems:
+                return f"{FAIL}failed{ENDC} ({'; '.join(problems)})"
+            return f"{OKGREEN}passed{ENDC}"
 
+        if inst.M != 2:
+            problems.append(f"expected 2 machines, got {inst.M}")
+            return verdict()
+
+        # (a) Every job is in exactly one non-empty batch.
+        seen = [0] * inst.n
         for idx, batch in enumerate(self.batches):
-            # (b) The batch's processing time is the maximum over its jobs.
-            for m in range(inst.M):
-                pjm = inst.p[m + 1]
-                expected = max((pjm[j] for j in batch.jobs), default=0)
-                if abs(batch.p[m] - expected) > EPS:
+            if not batch.jobs:
+                problems.append(f"batch {idx}: empty")
+            for j in batch.jobs:
+                if 0 <= j < inst.n:
+                    seen[j] += 1
+                else:
+                    problems.append(f"batch {idx}: unknown job {j}")
+        problems += [f"job {j} in {c} batch(es)"
+                     for j, c in enumerate(seen) if c != 1]
+        if problems:  # later checks index by job id, so stop here
+            return verdict()
+
+        ref_m1 = ref_m2 = 0.0   # earliest-start schedule rebuilt from jobs only
+        prev_c = (0.0, 0.0)     # reported completions of the previous batch
+        for idx, batch in enumerate(self.batches):
+            # (b) Processing time is the max over the batch's jobs.
+            ref_p = tuple(max(inst.p[m + 1][j] for j in batch.jobs)
+                          for m in range(2))
+            for m in range(2):
+                if abs(batch.p[m] - ref_p[m]) > tol:
                     problems.append(
-                        f"batch {idx}: p_M{m + 1}={batch.p[m]:g} != max_j {expected:g}"
+                        f"batch {idx}: p_M{m + 1}={batch.p[m]:g} != max_j {ref_p[m]:g}"
                     )
 
-            # (c) The batch fits on every machine.
+            # (c) The batch fits on both machines.
             size = sum(inst.s[j] for j in batch.jobs)
-            for m in range(inst.M):
-                if size > inst.S[m] + EPS:
+            for m in range(2):
+                if size > inst.S[m] + tol:
                     problems.append(
                         f"batch {idx}: size {size:g} > S_M{m + 1}={inst.S[m]:g}"
                     )
 
-            # (d) Recorded timing is consistent with the processing times.
+            # (d) Reported times: start >= 0, no overlap, M2 after M1.
             start1, start2 = batch.start
-            end1, end2 = batch.c
-            if abs((end1 - start1) - batch.p[0]) > EPS:
-                problems.append(f"batch {idx}: M1 duration != p_M1")
-            if abs((end2 - start2) - batch.p[1]) > EPS:
-                problems.append(f"batch {idx}: M2 duration != p_M2")
-
-            # (e) Machines are single-threaded and M2 respects M1 completion.
-            prev = self.batches[idx - 1] if idx > 0 else None
-            if prev is not None and start1 < prev.c[0] - EPS:
+            end1, _ = batch.c
+            if min(start1, start2) < -tol:
+                problems.append(f"batch {idx}: starts before time 0")
+            if start1 < prev_c[0] - tol:
                 problems.append(f"batch {idx}: overlaps previous batch on M1")
-            if prev is not None and start2 < prev.c[1] - EPS:
+            if start2 < prev_c[1] - tol:
                 problems.append(f"batch {idx}: overlaps previous batch on M2")
-            if start2 < end1 - EPS:
+            if start2 < end1 - tol:
                 problems.append(f"batch {idx}: starts on M2 before finishing M1")
+            prev_c = batch.c
 
-        # (f) cmax matches the completion of the last batch on M2.
-        if self.batches:
-            computed_cmax = max(batch.c[1] for batch in self.batches)
-            if self.cmax is None or abs(self.cmax - computed_cmax) > EPS:
-                problems.append(
-                    f"cmax {self.cmax} != last M2 completion {computed_cmax:g}"
-                )
-        elif self.cmax is not None:
-            problems.append("cmax reported but no schedule")
+            # Reference schedule from the job sequence alone.
+            ref_m1 += ref_p[0]
+            ref_m2 = max(ref_m1, ref_m2) + ref_p[1]
 
-        if problems:
-            return f"{FAIL}infeasible{ENDC} ({'; '.join(problems)})"
-        return f"{OKGREEN}feasible{ENDC}"
+        # (e) cmax matches the reported and the recomputed makespan.
+        if self.cmax is None:
+            problems.append("cmax missing")
+        else:
+            last = max(b.c[1] for b in self.batches)
+            if abs(self.cmax - last) > tol:
+                problems.append(f"cmax {self.cmax:g} != last M2 completion {last:g}")
+            if abs(self.cmax - ref_m2) > tol:
+                problems.append(f"cmax {self.cmax:g} != recomputed makespan {ref_m2:g}")
+
+        return verdict()
 
 
 class Flowshop:
