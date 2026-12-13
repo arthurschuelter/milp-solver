@@ -16,6 +16,41 @@ from .instances import Instance
 M = (1, 2)
 
 
+def _fmt_jobs(jobs: list[int]) -> str:
+    return "{" + ",".join(str(j) for j in jobs) + "}"
+
+
+def _fmt_window(start: float, end: float) -> str:
+    return f"[{start:g},{end:g})"
+
+
+def _print_table(rows: Iterable, head: str) -> None:
+    """Print one ``#/jobs/[start,end)`` table for a list of batches."""
+    print(f"  {'#':>2}  {'jobs':<16} {head:>16} ")
+    print(f"  {'-' * 2}  {'-' * 16} {'-' * 16} ")
+    for k, b in enumerate(rows, 1):
+        print(f"  {k:>2}  {_fmt_jobs(b.jobs):<16} "
+              f"{_fmt_window(b.start, b.c):>16} ")
+
+
+def print_schedule(batches: Iterable[Batch]) -> None:
+    """Print the batch table for a one-machine or two-machine schedule."""
+    batches = list(batches)
+    if not batches:
+        return
+    if not isinstance(batches[0].c, tuple):
+        _print_table(batches, "[start,end)")
+        return
+
+    heads = ("M1 [start,end)", "M2 [start,end)")
+    print(f"  {'#':>2}  {'jobs':<16}" + "".join(f" {h:>16} " for h in heads))
+    print(f"  {'-' * 2}  {'-' * 16}" + "".join(f" {'-' * 16} " for _ in heads))
+    for k, b in enumerate(batches, 1):
+        spans = zip(b.start, b.c)
+        windows = "".join(f" {_fmt_window(s, e):>16} " for s, e in spans)
+        print(f"  {k:>2}  {_fmt_jobs(b.jobs):<16}{windows}")
+
+
 @dataclass
 class Batch:
     """One batch's jobs and its schedule on the two machines (M1, M2)."""
@@ -34,8 +69,18 @@ class Result:
     status: int
     runtime: float
     batches: list[Batch] = field(default_factory=list)
+    # Printer of the model that produced this result. Overridden by models whose
+    # schedule does not fit the standard one/two-machine table (e.g. Matin 2017).
+    print_schedule: Callable[[list[Batch]], None] | None = field(
+        default=None, repr=False, compare=False
+    )
 
-    def printResults(self, inst: Instance, modelName: str, printSchedule) -> None:
+    def printResults(
+        self,
+        inst: Instance,
+        modelName: str,
+        printSchedule: Callable[[list[Batch]], None] | None = None,
+    ) -> None:
         """Print one summary + schedule block per (model, instance) result."""
         print()
         label = f"{modelName}/{inst.name}"
@@ -52,7 +97,9 @@ class Result:
             print("  (no feasible schedule)\n")
             return
 
-        printSchedule(self.batches)
+        printer = self.print_schedule or printSchedule
+        if printer is not None:
+            printer(self.batches)
         print(f"feasibility: {self.verify(inst)}\n")
 
     def verify(self, inst: Instance) -> str:
@@ -145,6 +192,10 @@ class Flowshop:
 
     name: str = "flowshop"
 
+    def print_schedule(self, batches: list[Batch]) -> None:
+        """Print the standard one/two-machine batch table."""
+        print_schedule(batches)
+
     def build_model(
         self,
         inst: Instance,
@@ -209,6 +260,7 @@ class Flowshop:
             if mdl.SolCount == 0:
                 return Result(None, mdl.Status, mdl.Runtime)
             batches = self.extract_batches(inst, v, n_batches)
-            return Result(mdl.ObjVal, mdl.Status, mdl.Runtime, batches)
+            return Result(mdl.ObjVal, mdl.Status, mdl.Runtime, batches,
+                          print_schedule=self.print_schedule)
         finally:
             env.dispose()

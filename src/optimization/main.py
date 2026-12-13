@@ -7,6 +7,7 @@ import gurobipy as gp
 from src.optimization.models.batch import instances as batch_instances
 from src.optimization.models.batch.trindade2021 import solve as trindade_solve
 from src.optimization.models.flowshop import instances as flow_instances
+from src.optimization.models.flowshop.base import print_schedule
 from src.optimization.models.flowshop.damodaran2004 import solve as damodaran_solve
 from src.optimization.models.flowshop.liao2008 import solve as liao_solve
 
@@ -27,11 +28,18 @@ def trindade_random_instance(n: int, dist: str = "I", seed: int | None = None):
     return batch_instances.chen_instance(n, "p2", sizes, seed)
 
 
+_FLOW_EXAMPLES = (
+    flow_instances.example1,
+    flow_instances.example2,
+    # flow_instances.example3,
+    # flow_instances.example4,
+)
+
 FLOW_MODELS = [
-    ("liao2008", (flow_instances.example1, flow_instances.example2),
-     flow_instances.random_instance, liao_solve),
-    ("damodaran2004", (flow_instances.example1, flow_instances.example2),
+    ("damodaran2004", _FLOW_EXAMPLES,
      flow_instances.random_instance, damodaran_solve),
+    ("liao2008", _FLOW_EXAMPLES,
+     flow_instances.random_instance, liao_solve),
 ]
 
 BATCH_MODELS = [
@@ -41,29 +49,8 @@ BATCH_MODELS = [
 ]
 
 
-def _fmt_jobs(jobs: list[int]) -> str:
-    return "{" + ",".join(str(j) for j in jobs) + "}"
-
-
-def _fmt_window(start: float, end: float) -> str:
-    return f"[{start:g},{end:g})"
-
-
 def _cases(examples, random_instance):
     return [ex() for ex in examples]# + [random_instance(8, d, seed=0) for d in ("I", "II", "III")]
-
-
-def _print_schedule(batches):
-    """Print the batch table for a one-machine or two-machine schedule."""
-    two_machines = isinstance(batches[0].c, tuple)
-    heads = ("M1 [start,end)", "M2 [start,end)") if two_machines else ("[start,end)",)
-
-    print(f"  {'#':>2}  {'jobs':<16}" + "".join(f" {h:>16} " for h in heads))
-    print(f"  {'-' * 2}  {'-' * 16}" + "".join(f" {'-' * 16} " for _ in heads))
-    for k, b in enumerate(batches, 1):
-        spans = zip(b.start, b.c) if two_machines else [(b.start, b.c)]
-        windows = "".join(f" {_fmt_window(s, e):>16} " for s, e in spans)
-        print(f"  {k:>2}  {_fmt_jobs(b.jobs):<16}{windows}")
 
 
 def _print_results(results):
@@ -77,7 +64,7 @@ def _print_results(results):
         for model_name, inst, r, exc in group:
             label = f"{model_name}/{inst.name}"
             if r is not None:
-                r.printResults(inst, model_name, _print_schedule)
+                r.printResults(inst, model_name, print_schedule)
 
             if exc is not None:
                 print(f"{label}  |  ERROR  |  {type(exc).__name__}: {exc}\n")
@@ -89,7 +76,7 @@ def _run_models(models):
     for model_name, example, random_instance, solve in models:
         for inst in _cases(example, random_instance):
             try:
-                r = solve(inst, time_limit=60, verbose=True)
+                r = solve(inst, time_limit=120, verbose=True)
             except Exception as exc: 
                 results.append((model_name, inst, None, exc))
             else:
