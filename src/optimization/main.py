@@ -10,6 +10,9 @@ from src.optimization.models.flowshop import instances as flow_instances
 from src.optimization.models.flowshop.base import print_schedule
 from src.optimization.models.flowshop.damodaran2004 import solve as damodaran_solve
 from src.optimization.models.flowshop.liao2008 import solve as liao_solve
+from src.optimization.models.flowshop.matin2017 import solve as matin_solve
+from src.optimization.models.flowshop.trindade2021 import solve as trindade_flow_solve
+# from src.optimization.models.flowshop.f2ArcFlow import solve as f2ArcFlow_solve
 
 _STATUS = {
     gp.GRB.OPTIMAL: "optimal",
@@ -31,7 +34,7 @@ def trindade_random_instance(n: int, dist: str = "I", seed: int | None = None):
 _FLOW_EXAMPLES = (
     flow_instances.example1,
     flow_instances.example2,
-    # flow_instances.example3,
+    flow_instances.example3,
     # flow_instances.example4,
 )
 
@@ -40,6 +43,12 @@ FLOW_MODELS = [
      flow_instances.random_instance, damodaran_solve),
     ("liao2008", _FLOW_EXAMPLES,
      flow_instances.random_instance, liao_solve),
+    ("matin2017", _FLOW_EXAMPLES,
+     flow_instances.random_instance, matin_solve),
+    ("trindade2021-flow", _FLOW_EXAMPLES,
+     flow_instances.random_instance, trindade_flow_solve),
+    # ("f2ArcFlow", _FLOW_EXAMPLES,
+    #  flow_instances.random_instance, f2ArcFlow_solve),
 ]
 
 BATCH_MODELS = [
@@ -76,7 +85,7 @@ def _run_models(models):
     for model_name, example, random_instance, solve in models:
         for inst in _cases(example, random_instance):
             try:
-                r = solve(inst, time_limit=120, verbose=True)
+                r = solve(inst, time_limit=60, verbose=True)
             except Exception as exc: 
                 results.append((model_name, inst, None, exc))
             else:

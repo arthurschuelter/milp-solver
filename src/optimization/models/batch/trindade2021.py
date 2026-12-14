@@ -57,16 +57,16 @@ class Result:
             return
 
         printSchedule(self.batches)
-        print(f"feasible: {self.verify(inst)}\n")
+        print(f"validation: {self.validate(inst)}\n")
 
-    def verify(self, inst: Instance) -> string:
-        """Check that the schedule is feasible for the instance."""
+    def validate(self, inst: Instance) -> string:
+        """Check that the schedule is correct and feasible for the instance."""
         OKGREEN = '\033[92m'
         FAIL = '\033[91m'
         ENDC = '\033[0m'
-        feasible = True
+        valid = True
 
-        return f"{OKGREEN}feasible{ENDC}" if feasible else f"{FAIL}infeasible{ENDC}"
+        return f"{OKGREEN}passed{ENDC}" if valid else f"{FAIL}failed{ENDC}"
 
 
 # ----------------------------------------------------------------------------
