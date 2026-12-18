@@ -9,10 +9,13 @@ from src.optimization.models.batch.trindade2021 import solve as trindade_solve
 from src.optimization.models.flowshop import instances as flow_instances
 from src.optimization.models.flowshop.base import print_schedule
 from src.optimization.models.flowshop.damodaran2004 import solve as damodaran_solve
+from src.optimization.models.flowshop.f2ArcFlow import solve as f2ArcFlow_solve
 from src.optimization.models.flowshop.liao2008 import solve as liao_solve
 from src.optimization.models.flowshop.matin2017 import solve as matin_solve
 from src.optimization.models.flowshop.trindade2021 import solve as trindade_flow_solve
-# from src.optimization.models.flowshop.f2ArcFlow import solve as f2ArcFlow_solve
+from src.optimization.models.flowshop.variable_batches import (
+    solve as variable_batches_solve,
+)
 
 _STATUS = {
     gp.GRB.OPTIMAL: "optimal",
@@ -34,7 +37,7 @@ def trindade_random_instance(n: int, dist: str = "I", seed: int | None = None):
 _FLOW_EXAMPLES = (
     flow_instances.example1,
     flow_instances.example2,
-    flow_instances.example3,
+    # flow_instances.example3,
     # flow_instances.example4,
 )
 
@@ -43,12 +46,19 @@ FLOW_MODELS = [
      flow_instances.random_instance, damodaran_solve),
     ("liao2008", _FLOW_EXAMPLES,
      flow_instances.random_instance, liao_solve),
-    ("matin2017", _FLOW_EXAMPLES,
-     flow_instances.random_instance, matin_solve),
     ("trindade2021-flow", _FLOW_EXAMPLES,
      flow_instances.random_instance, trindade_flow_solve),
-    # ("f2ArcFlow", _FLOW_EXAMPLES,
-    #  flow_instances.random_instance, f2ArcFlow_solve),
+    ("f2ArcFlow", _FLOW_EXAMPLES,
+     flow_instances.random_instance, f2ArcFlow_solve),
+]
+
+# These models allow each machine to form its own batches, so they are
+# validated and printed per machine rather than as shared two-machine batches.
+VARIABLE_FLOW_MODELS = [
+    ("matin2017", _FLOW_EXAMPLES,
+     flow_instances.random_instance, matin_solve),
+    ("variable_batches", _FLOW_EXAMPLES,
+     flow_instances.random_instance, variable_batches_solve),
 ]
 
 BATCH_MODELS = [
@@ -95,14 +105,18 @@ def _run_models(models):
 
 GROUPS = {
     "flowshop": [("=== FLOW MODELS ===", FLOW_MODELS)],
+    "variable-flowshop": [
+        ("=== VARIABLE-COMPOSITION FLOW MODELS ===", VARIABLE_FLOW_MODELS),
+    ],
     "batch": [("=== BATCH MODELS ===", BATCH_MODELS)],
     "all": [("=== FLOW MODELS ===", FLOW_MODELS),
+            ("=== VARIABLE-COMPOSITION FLOW MODELS ===", VARIABLE_FLOW_MODELS),
             ("=== BATCH MODELS ===", BATCH_MODELS)],
 }
 
 
 def main(group: str = "all") -> None:
-    """Run the ``flowshop``, ``batch`` or ``all`` model groups."""
+    """Run the ``flowshop``, ``variable-flowshop``, ``batch`` or ``all`` groups."""
     for title, models in GROUPS[group]:
         print(title)
         _print_results(_run_models(models))

@@ -1,5 +1,5 @@
 """Two-machine flow-shop batching models sharing one instance definition."""
-from . import damodaran2004, liao2008
+from . import damodaran2004, liao2008, variable_batches
 from .base import Batch, Flowshop, Result
 from .instances import (
     INSTANCES,
@@ -26,4 +26,5 @@ __all__ = [
     "get",
     "liao2008",
     "random_instance",
+    "variable_batches",
 ]
