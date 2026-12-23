@@ -11,10 +11,16 @@ from src.optimization.models.flowshop.base import print_schedule
 from src.optimization.models.flowshop.damodaran2004 import solve as damodaran_solve
 from src.optimization.models.flowshop.f2ArcFlow import solve as f2ArcFlow_solve
 from src.optimization.models.flowshop.liao2008 import solve as liao_solve
-from src.optimization.models.flowshop.matin2017 import solve as matin_solve
 from src.optimization.models.flowshop.trindade2021 import solve as trindade_flow_solve
-from src.optimization.models.flowshop.variable_batches import (
-    solve as variable_batches_solve,
+
+from src.optimization.models.flowshop.variable_batches.matin2017 import (
+    solve as matin_solve,
+)
+from src.optimization.models.flowshop.variable_batches.variable_batches_arcflow import (
+    solve as variable_batches_arcflow_solve,
+)
+from src.optimization.models.flowshop.variable_batches.variable_batches_arcflow_general import (
+    solve as variable_batches_arcflow_general_solve,
 )
 
 _STATUS = {
@@ -57,8 +63,14 @@ FLOW_MODELS = [
 VARIABLE_FLOW_MODELS = [
     ("matin2017", _FLOW_EXAMPLES,
      flow_instances.random_instance, matin_solve),
-    ("variable_batches", _FLOW_EXAMPLES,
-     flow_instances.random_instance, variable_batches_solve),
+    ("variable_batches_arcflow", _FLOW_EXAMPLES,
+     flow_instances.random_instance, variable_batches_arcflow_solve),
+    ("variable_batches_arcflow_general", _FLOW_EXAMPLES,
+     flow_instances.random_instance, variable_batches_arcflow_general_solve),
+    ("dpflow_machines", _FLOW_EXAMPLES,
+     flow_instances.random_instance, dpflow_solve),
+    ("dpflow_time", _FLOW_EXAMPLES,
+     flow_instances.random_instance, dpflow_time_solve),
 ]
 
 BATCH_MODELS = [

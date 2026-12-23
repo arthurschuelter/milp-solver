@@ -11,8 +11,8 @@ from dataclasses import dataclass
 import gurobipy as gp
 from gurobipy import GRB
 
-from .base import ENDC, FAIL, OKGREEN, Flowshop, Result, _print_table
-from .instances import Instance
+from ..base import ENDC, FAIL, OKGREEN, Flowshop, Result, _print_table
+from ..instances import Instance
 
 
 @dataclass
