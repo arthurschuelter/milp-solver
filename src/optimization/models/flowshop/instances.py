@@ -95,6 +95,38 @@ def example4() -> Instance:
     )
 
 
+def example_m3_1() -> Instance:
+    """Three-machine instance 1.
+
+    Jobs = 5, homogeneous capacities.
+    Optimal Cmax = 19.
+    """
+    return Instance(
+        p={1: [6, 4, 3, 5, 2],
+           2: [3, 5, 4, 2, 6],
+           3: [4, 2, 6, 3, 5]},
+        s=[4, 3, 5, 2, 3],
+        S=(10, 10, 10),
+        name="example_m3_1",
+    )
+
+
+def example_m3_2() -> Instance:
+    """Three-machine instance 2.
+
+    Jobs = 6, machine-dependent capacities.
+    Optimal Cmax = 21.
+    """
+    return Instance(
+        p={1: [5, 3, 7, 2, 4, 6],
+           2: [4, 6, 2, 5, 3, 2],
+           3: [6, 2, 4, 3, 7, 1]},
+        s=[3, 4, 2, 5, 1, 3],
+        S=(11, 9, 10),
+        name="example_m3_2",
+    )
+
+
 SIZE_DIST = {"I": (1, 5), "II": (4, 10), "III": (1, 10)}  # Table 3
 
 
@@ -111,11 +143,26 @@ def random_instance(n: int, dist: str = "I", seed: int | None = None,
     )
 
 
+def random_m3_instance(n: int, dist: str = "I", seed: int | None = None,
+                       S: tuple[int, int, int] = (10, 10, 10)) -> Instance:
+    """Three-machine Uzsoy-style generator: p ~ U[1,100], s ~ U[amin, amax]."""
+    rng = random.Random(seed)
+    lo, hi = SIZE_DIST[dist]
+    return Instance(
+        p={m: [rng.randint(1, 100) for _ in range(n)] for m in (1, 2, 3)},
+        s=[rng.randint(lo, hi) for _ in range(n)],
+        S=S,
+        name=f"rand_m3_n{n}_{dist}_s{seed}",
+    )
+
+
 INSTANCES = {
     "example1": example1,
     "example2": example2,
     "example3": example3,
     "example4": example4,
+    "example_m3_1": example_m3_1,
+    "example_m3_2": example_m3_2,
 }
 
 

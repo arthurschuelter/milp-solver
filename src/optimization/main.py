@@ -12,7 +12,12 @@ from src.optimization.models.flowshop.damodaran2004 import solve as damodaran_so
 from src.optimization.models.flowshop.f2ArcFlow import solve as f2ArcFlow_solve
 from src.optimization.models.flowshop.liao2008 import solve as liao_solve
 from src.optimization.models.flowshop.trindade2021 import solve as trindade_flow_solve
-
+from src.optimization.models.flowshop.variable_batches.dpflow_machines import (
+    solve as dpflow_solve,
+)
+from src.optimization.models.flowshop.variable_batches.dpflow_time import (
+    solve as dpflow_time_solve,
+)
 from src.optimization.models.flowshop.variable_batches.matin2017 import (
     solve as matin_solve,
 )
@@ -73,6 +78,19 @@ VARIABLE_FLOW_MODELS = [
      flow_instances.random_instance, dpflow_time_solve),
 ]
 
+_M3_EXAMPLES = (
+    flow_instances.example_m3_1,
+    flow_instances.example_m3_2,
+    partial(flow_instances.random_m3_instance, 6, "I", seed=11, S=(10, 10, 10)),
+)
+
+M3_VARIABLE_FLOW_MODELS = [
+    ("matin2017", _M3_EXAMPLES,
+     flow_instances.random_instance, matin_solve),
+    ("variable_batches_arcflow_general", _M3_EXAMPLES,
+     flow_instances.random_instance, variable_batches_arcflow_general_solve),
+]
+
 BATCH_MODELS = [
     (f"trindade2021-{m}", (batch_instances.example_fig4,), trindade_random_instance,
      partial(trindade_solve, model=m))
@@ -120,15 +138,20 @@ GROUPS = {
     "variable-flowshop": [
         ("=== VARIABLE-COMPOSITION FLOW MODELS ===", VARIABLE_FLOW_MODELS),
     ],
+    "variable-flowshop-m3": [
+        ("=== M=3 VARIABLE-COMPOSITION FLOW MODELS ===", M3_VARIABLE_FLOW_MODELS),
+    ],
     "batch": [("=== BATCH MODELS ===", BATCH_MODELS)],
     "all": [("=== FLOW MODELS ===", FLOW_MODELS),
             ("=== VARIABLE-COMPOSITION FLOW MODELS ===", VARIABLE_FLOW_MODELS),
+            ("=== M=3 VARIABLE-COMPOSITION FLOW MODELS ===", M3_VARIABLE_FLOW_MODELS),
             ("=== BATCH MODELS ===", BATCH_MODELS)],
 }
 
 
 def main(group: str = "all") -> None:
-    """Run the ``flowshop``, ``variable-flowshop``, ``batch`` or ``all`` groups."""
+    """Run the ``flowshop``, ``variable-flowshop``, ``variable-flowshop-m3``,
+    ``batch`` or ``all`` groups."""
     for title, models in GROUPS[group]:
         print(title)
         _print_results(_run_models(models))
