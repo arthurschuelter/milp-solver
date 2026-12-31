@@ -1,0 +1,31 @@
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+Instance & Model & Vars & Bin & Rows & LP & Best & Bound & Time (s)\\
+\midrule
+\texttt{example1} & \textsc{Matin}   &    281 &    200 &    939 &  15.0 & 44  & 35.0 & 300$^\dagger$\\
+                  & \textsc{PosArc}  &  1\,251 &    220 &  1\,008 &  14.0 & 44  & 44   &   9.4\\
+                  & \textsc{DP-Mach} &  8\,282 &  7\,170 &  9\,177 &  33.8 & 44  & 44   &  20.9\\
+                  & \textsc{DP-Time} & 28\,010 &  7\,170 & 21\,733 &  35.2 & 44  & 44   &  65.1\\
+\midrule
+\texttt{example2} & \textsc{Matin}   &    443 &    338 &  1\,533 &  48.0 & 155 & 155  &  66.5\\
+                  & \textsc{PosArc}  &  2\,172 &    364 &  1\,623 &  47.0 & 155 & 155  &  11.6\\
+                  & \textsc{DP-Mach} & 71\,974 & 66\,195 & 79\,364 & 137.0 & 410 & 138.0 & 300$^\dagger$\\
+                  & \textsc{DP-Time} &244\,421 & 66\,195 &180\,210 & 137.5 & --- & 143.0 & 300$^\dagger$\\
+\bottomrule
+\end{tabular}
+\caption{Model size, LP relaxation, best solution, best bound and run time
+(Gurobi, 4 threads, MIP gap 0). $^\dagger$time limit reached. Optimal makespans are
+44 and 155.}
+\label{tab:res}
+\end{table}
+
+The table shows the trade-off clearly. The time-indexed models have LP bounds
+2--3$\times$ stronger (33.8--35.2 vs.\ 14--15 on \texttt{example1}), and
+\textsc{DP-Time}, whose per-start flow replaces the knapsack rows, is the tightest.
+But their size grows with the horizon: \texttt{example2} has $H$ in the hundreds and
+$\approx$66\,000 binaries, and neither DP model closes the gap within 300\,s.
+\textsc{PosArc} is the fastest model on both instances. Its LP bound is no better
+than \textsc{Matin}'s, but its arc-flow packing and prefix symmetry breaking let the
+branch-and-bound converge much faster.

@@ -1,0 +1,341 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\setlength{\emergencystretch}{2em}
+\newtheorem{proposition}{Proposition}
+
+\title{MILP Models for Flow-Shop Batch Scheduling\\with Machine-Dependent Batch Compositions}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This note describes, in one place, the four mixed-integer linear programming (MILP)
+models implemented in \path{src/optimization/models/flowshop/variable_batches/}. All of
+them solve the same problem: a flow shop of parallel-batch machines in which each job
+has a size, each machine has a size capacity, and the composition of the batches may
+differ from machine to machine. The models differ in how they represent \emph{time}
+(batch positions with big-$M$ links, or a time-expanded network) and how they
+represent \emph{feasible batches} (a knapsack inequality, a size-indexed arc-flow
+graph, or a job-indexed dynamic-programming graph). We give each formulation in full,
+explain why it is correct, and compare sizes and behaviour.
+\end{abstract}
+
+\section{Problem}\label{sec:problem}
+
+Let $J=\{1,\dots,n\}$ be the jobs and $\mathcal M=\{1,\dots,M\}$ the machines, visited
+in order $1\to2\to\cdots\to M$. Job $j$ has size $s_j\in\mathbb Z_{>0}$ and processing
+time $p_{mj}\ge 0$ on machine $m$. Machine $m$ processes \emph{batches}: sets of jobs of
+total size at most $S_m$ (and optionally at most $c_m$ jobs). A batch $b$ on machine
+$m$ takes $\max_{j\in b}p_{mj}$ time units; batches on one machine do not overlap.
+On every machine each job belongs to exactly one batch, and the partition into batches
+is chosen independently on each machine. A batch on machine $m\ge2$ may start only
+after each of its jobs has completed on machine $m-1$ (job-level precedence: jobs of
+one batch may arrive from different upstream batches). The objective is the makespan
+$C_{\max}$, the last completion time on machine $M$. In the three-field notation this
+is $Fm\mid p\text{-batch},s_j,S_m,c_m\mid C_{\max}$ with machine-dependent
+compositions \cite{matin2017}; it is strongly NP-hard already for one machine
+\cite{trindade2021}. We assume $\max_j s_j\le\min_m S_m$.
+
+\paragraph{Two useful facts.} (i) All jobs are available at time zero, so there is an
+optimal schedule without idle time on machine~1. (ii) Running every job as a singleton
+batch in input order gives a feasible schedule, whose makespan $H$ is a valid horizon.
+
+\paragraph{Models covered.}
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Model & File & Time & Batch feasibility \\
+\midrule
+\textsc{Matin} & \texttt{matin2017.py} & positions, big-$M$ & knapsack row \\
+\textsc{PosArc} & \texttt{variable\_batches\_arcflow*.py} & positions, big-$M$ & arc-flow per position \\
+\textsc{DP-Time} & \texttt{dpflow\_time.py} & time-expanded path & DP-flow per start time \\
+\textsc{DP-Mach} & \texttt{dpflow\_machines.py} & time-expanded path & knapsack row $+$ aggregate DP-flow \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textsc{Matin} and the general \textsc{PosArc} handle any $M$ and real processing
+times; the two-machine \texttt{variable\_batches\_arcflow.py} is the $M=2$
+specialization of \textsc{PosArc}. \textsc{DP-Time} and \textsc{DP-Mach} are
+two-machine models and require integer processing times.
+
+\section{Building Blocks}
+
+\subsection{Size-indexed capacity graph}\label{sec:capgraph}
+Following Trindade et al.\ \cite{trindade2021}, for machine $m$ let
+$B_m=\min(S_m,\sum_j s_j)$ and let $L$ be the set of distinct job sizes. The graph has
+nodes $\{0,\dots,B_m\}$, a \emph{job arc} $(a,a+\ell)$ for every $\ell\in L$ and every
+node $a$ reachable from $0$ with $a+\ell\le B_m$, and a \emph{loss arc} $(a,B_m)$ from
+every reachable $a\in\{1,\dots,B_m-1\}$. A $0\to B_m$ path is a multiset of sizes of
+total at most $B_m$, and every such multiset is a path. We write $A_m$ for the job arcs
+and $L_m$ for the loss origins (code: \texttt{arc\_flow.build\_graph}).
+
+\subsection{Job-indexed DP graph}\label{sec:dpgraph}
+The two DP-flow models use a graph whose arcs identify \emph{jobs}, not sizes. Sort
+the jobs by nonincreasing processing time on machine $m$,
+$p_{m\pi_1}\ge p_{m\pi_2}\ge\cdots\ge p_{m\pi_n}$ (ties by index). States are
+pairs $(i,q)$: ``jobs $\pi_1,\dots,\pi_i$ have been decided and the open batch has
+occupancy $q$''. Define reachable occupancies $Q_0=\emptyset$ and
+$Q_{i+1}=Q_i\cup\{s_{\pi_{i+1}}\}\cup\{q+s_{\pi_{i+1}}:q\in Q_i,\ q+s_{\pi_{i+1}}\le B\}$.
+The arcs are:
+\begin{itemize}[nosep]
+\item an \emph{opening arc} $(i-1,0)\to(i,s_{\pi_i})$ for each $i$: the batch is opened
+  by job $\pi_i$, which is then its \emph{longest} job; the state $(i-1,0)$ is a source
+  with this single outgoing arc;
+\item for $q\in Q_{i-1}$, a \emph{skip arc} $(i-1,q)\to(i,q)$ and, if
+  $q+s_{\pi_i}\le B$, a \emph{take arc} $(i-1,q)\to(i,q+s_{\pi_i})$;
+\item a \emph{terminal arc} $(n,q)\to\mathsf{t}$ for every $q\in Q_n$.
+\end{itemize}
+Let $T_j$ be the set of arcs that insert job $j$ (its opening arc and its take arcs) and
+$O_i$ the opening arc of $\pi_i$. Then
+\begin{center}
+\emph{source-to-sink paths starting at $O_i$}\ $\longleftrightarrow$\
+\emph{sets $b\ni\pi_i$ with $b\subseteq\{\pi_i,\dots,\pi_n\}$ and $\sum_{j\in b}s_j\le B$},
+\end{center}
+so a path encodes a feasible batch \emph{and} its duration $p_{m\pi_i}$
+(Figure~\ref{fig:dp}). The graph has $O(nB)$ arcs.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=2.7cm,y=0.62cm,
+  st/.style={circle,draw,inner sep=1.2pt,minimum size=13pt,font=\scriptsize},
+  src/.style={st,fill=gray!20},
+  a/.style={-{Stealth[length=4pt]},thin},
+  hl/.style={-{Stealth[length=5pt]},very thick,blue!70!black}]
+  \foreach \i in {0,1,2,3} \node[font=\small] at (\i,-1.4) {$i=\i$};
+  \foreach \q in {0,2,3,4,5} \node[font=\scriptsize,anchor=east] at (-0.35,\q) {$q=\q$};
+  \node[src] (s0) at (0,0) {};
+  \node[src] (s1) at (1,0) {};
+  \node[src] (s2) at (2,0) {};
+  \node[st] (13) at (1,3) {};
+  \node[st] (22) at (2,2) {}; \node[st] (23) at (2,3) {}; \node[st] (25) at (2,5) {};
+  \node[st] (32) at (3,2) {}; \node[st] (33) at (3,3) {}; \node[st] (34) at (3,4) {}; \node[st] (35) at (3,5) {};
+  \node[st,fill=black,text=white] (t) at (3.9,3.5) {$\mathsf t$};
+  \draw[a,dashed] (s1) -- (22); \draw[a,dashed] (s2) -- (32);
+  \draw[a] (13) -- (23);
+  \draw[a] (22) -- (32); \draw[a] (22) -- (34);
+  \draw[a] (23) -- (33); \draw[a] (23) -- (35);
+  \draw[a] (25) -- (35);
+  \foreach \q in {2,3,4,5} \draw[a] (3\q) -- (t);
+  \draw[hl] (s0) -- node[left,font=\scriptsize]{open $\pi_1$} (13);
+  \draw[hl] (13) -- node[above left,font=\scriptsize]{take $\pi_2$} (25);
+  \draw[hl] (25) -- node[above,font=\scriptsize]{skip $\pi_3$} (35);
+  \draw[hl] (35) -- (t);
+\end{tikzpicture}
+\caption{DP graph for three jobs with sizes $(s_{\pi_1},s_{\pi_2},s_{\pi_3})=(3,2,2)$
+and $B=5$. Grey nodes are sources; dashed arcs are opening arcs of $\pi_2,\pi_3$. The
+highlighted path is the batch $\{\pi_1,\pi_2\}$ of size 5 and duration $p_{m\pi_1}$.}
+\label{fig:dp}
+\end{figure}
+
+\subsection{Time-expanded machine path}\label{sec:timepath}
+For integer data, machine $m$ is modelled as a path in a graph with nodes
+$t=0,\dots,H$. Let $D_m=\{p_{mj}:j\in J\}$. Arcs are
+\begin{itemize}[nosep]
+\item \emph{batch arcs} $g_{mtd}\in\{0,1\}$ from $t$ to $t+d$, $d\in D_m$: a batch of
+  duration exactly $d$ runs in $[t,t+d)$;
+\item \emph{idle arcs} $e_{mt}\in\{0,1\}$ from $t$ to $t+1$;
+\item \emph{finish arcs} $z_{mt}\in\{0,1\}$ leaving node $t$: the machine is done at $t$.
+\end{itemize}
+Flow conservation with unit supply at node $0$,
+\begin{equation}\label{eq:path}
+\sum_{d}g_{mtd}+e_{mt}+z_{mt}-\sum_{d}g_{m,t-d,d}-e_{m,t-1}=[t=0]\qquad t=0,\dots,H,
+\end{equation}
+selects one path (the graph is acyclic, all durations are $\ge1$). Jobs are attached
+to batch arcs by $x_{mtdj}\in\{0,1\}$ with $x_{mtdj}\le g_{mtd}$ and
+$\sum_{t,d}x_{mtdj}=1$. A pair $(t,d,j)$ exists only if $p_{mj}\le d$ and $j$ fits its
+\emph{time window}: $t+d+p_{2j}\le H$ on machine 1 and $t\ge p_{1j}$ on machine 2. A
+batch arc exists only if some eligible job has $p_{mj}=d$.
+
+\paragraph{Buffer flow between the machines.} For each job a continuous
+$w_{jt}\in[0,1]$ ($t=0,\dots,H-1$, $w_{j,-1}=w_{jH}=0$) counts whether $j$ waits
+between the machines at time $t$:
+\begin{equation}\label{eq:buffer}
+w_{j,t-1}+\sum_{d}x_{1,t-d,d,j}=\sum_{d}x_{2,t,d,j}+w_{jt}\qquad j\in J,\ t=0,\dots,H.
+\end{equation}
+Summing \eqref{eq:buffer} up to $\tau$ gives
+$\sum_{t\le\tau}(\text{starts of $j$ on M2})\le\sum_{t\le\tau}(\text{completions of $j$
+on M1})$, i.e.\ job-level precedence without any big-$M$. The makespan is
+$\sum_t t\,z_{2t}$.
+
+\section{Position-Indexed Models}
+
+Both models use $N=n$ batch positions $k=0,\dots,N-1$ per machine and
+$x_{mkj}\in\{0,1\}$ (job $j$ in position $k$ of machine $m$).
+
+\subsection{\textsc{Matin}: Matin, Salmasi and Shahvari (2017)}
+Variables: batch time $P_{mk}$, start $\sigma_{mk}$, completion $C_{mk}$, job
+completion $C^{J}_{mj}$, all $\ge0$; $\mathcal{B}=\sum_{m,j}p_{mj}$. Constraint (M$i$) is constraint ($i$) of
+\cite[Sec.~2.3]{matin2017} and of the code.
+\begin{align}
+\min\ & C_{\max} \tag{M1}\\
+&\textstyle\sum_k x_{mkj}=1 &&\forall m,j \tag{M2}\\
+&\textstyle\sum_j s_jx_{mkj}\le S_m,\quad \sum_j x_{mkj}\le c_m &&\forall m,k \tag{M3--M4}\\
+&P_{mk}\ge p_{mj}x_{mkj} &&\forall m,k,j \tag{M5}\\
+&\textstyle C_{1k}=\sum_{k'\le k}P_{1k'},\quad C_{1k}=C_{1,k-1}+P_{1k} &&\forall k \tag{M6--M7}\\
+&C_{mk}=\sigma_{mk}+P_{mk},\quad \sigma_{10}=0 &&\forall m,k \tag{M8--M9}\\
+&\sigma_{mk}\ge C^J_{m-1,j}-\mathcal{B}(1-x_{mkj}) &&\forall m\ge2,k,j \tag{M10}\\
+&\sigma_{mk}\ge C_{m,k-1} &&\forall m,k\ge1 \tag{M11}\\
+&C^J_{mj}\ge C_{mk}-\mathcal{B}(1-x_{mkj}),\quad C_{mk}\ge C^J_{mj}-\mathcal{B}(1-x_{mkj}) &&\forall m,k,j \tag{M12--M13}\\
+&C_{mk}-C_{m,k-1}\ge P_{mk} &&\forall m,k\ge1 \tag{M14}\\
+&C^J_{mj}-C^J_{m-1,j}\ge P_{mk}-\mathcal{B}(1-x_{mkj}) &&\forall m\ge2,k,j \tag{M15}\\
+&\textstyle C_{\max}\ge\sum_kP_{mk}\ \ \forall m,\qquad C_{\max}=C_{M,N-1}. \tag{M16--M17}
+\end{align}
+(M12)--(M13) set the job completion to that of its batch, (M10) is job-level precedence,
+(M6) is the no-idle property of machine 1; (M7) and (M14) are implied by the others and
+(M16) is a valid load bound. An optional (non-paper) symmetry cut
+$\sum_jx_{mkj}\ge\sum_jx_{m,k+1,j}$ pushes empty positions to the end. The LP
+relaxation is weak: with fractional $x$ the big-$M$ rows vanish and (M3) admits any
+fractional packing.
+
+\subsection{\textsc{PosArc}: position-indexed arc-flow}
+\textsc{PosArc} keeps Matin's position view but (a) certifies each batch by a unit
+flow in the capacity graph of Section~\ref{sec:capgraph}, and (b) replaces the job
+completion variables by one release variable $r_{jm}$ per job and machine interface.
+Variables: $u_{mk}\in\{0,1\}$ (position used), start $\sigma_{mk}\in[0,H_m]$, duration
+$\delta_{mk}\in[0,\max_jp_{mj}]$, flows $f_{mka}\in[0,1]$ ($a\in A_m$), losses
+$y_{mka}\in[0,1]$ ($a\in L_m$), releases $r_{jm}$ ($m\ge2$), with cumulative horizons
+$H_m=\sum_{i\le m}\sum_jp_{ij}$.
+\begin{align}
+\min\ & C_{\max}\ \ \text{s.t.}\ \ C_{\max}\ge\sigma_{M,N-1}+\delta_{M,N-1} \label{pa:obj}\\
+&\textstyle\sum_kx_{mkj}=1,\quad x_{mkj}\le u_{mk},\quad u_{mk}\le u_{m,k-1} \label{pa:assign}\\
+&p_{mj}x_{mkj}\le\delta_{mk}\le(\max_jp_{mj})\,u_{mk} \label{pa:dur}\\
+&\textstyle\sum_{(0,b)\in A_m}f_{mk,0b}=u_{mk},\ \
+ \sum_{(a,B_m)\in A_m}f_{mk,aB_m}+\sum_{a\in L_m}y_{mka}=u_{mk} \label{pa:flow1}\\
+&\textstyle\sum_{(c,a)\in A_m}f_{mk,ca}=\sum_{(a,b)\in A_m}f_{mk,ab}+y_{mka} \quad a\in L_m\label{pa:flow2}\\
+&\textstyle\sum_{j:s_j=\ell}x_{mkj}=\sum_{(a,b)\in A_m:\,b-a=\ell}f_{mk,ab}\quad\ell\in L,
+ \qquad \sum_jx_{mkj}\le c_mu_{mk}\label{pa:link}\\
+&\sigma_{10}=0,\quad \sigma_{1k}=\sigma_{1,k-1}+\delta_{1,k-1},\quad
+ \sigma_{mk}\ge\sigma_{m,k-1}+\delta_{m,k-1}\ (m\ge2) \label{pa:seq}\\
+&r_{j,m+1}\ge\sigma_{mk}+\delta_{mk}-H_m(1-x_{mkj}),\quad
+ \sigma_{m+1,k}\ge r_{j,m+1}-H_m(1-x_{m+1,k,j}) \label{pa:rel}\\
+&\sigma_{mk}+\delta_{mk}\le H_m\ (m<M),\qquad \textstyle\sum_{i<m}p_{ij}\le r_{jm}\le H_{m-1}.\notag
+\end{align}
+A used position carries a unit $0\to B_m$ flow; any fractional split of it is a convex
+combination of paths that all fit, so the size counts \eqref{pa:link} (integer because
+$x$ is binary) describe a batch within capacity. The prefix rule in \eqref{pa:assign}
+breaks symmetry and makes the last position carry the final completion
+\eqref{pa:obj}. The two families \eqref{pa:rel} chain the machines job by job:
+completion on $m$ $\to r_{j,m+1}\to$ start on $m+1$, with source and target positions
+unrelated, so compositions can differ. The capacity is a network rather than one
+knapsack row, which tightens the packing part of the relaxation; the timing part is
+still big-$M$. For $M=2$ the general file builds exactly the model of the two-machine
+file ($r_j=r_{j2}$, big-$M$ $H_1$).
+
+\section{Time-Indexed DP-Flow Models ($M=2$)}
+
+Both models use the time-expanded paths \eqref{eq:path} of both machines, assignments
+$x_{mtdj}$ and the buffer flow \eqref{eq:buffer}, and minimise $\sum_tt\,z_{2t}$. They
+differ only in how a batch arc is shown to carry a feasible batch of duration
+\emph{exactly} $d$.
+
+\subsection{\textsc{DP-Time}: one DP-flow per start time}
+For each machine $m$ and each node $t$ with at least one outgoing batch arc, a copy
+$f^{t}_{ma}\in[0,1]$ of the flow on the DP graph of machine $m$ (with $B=S_m$) is
+added. Writing $O_i$ for opening arcs and $T_j$ for the arcs inserting $j$:
+\begin{align}
+&\textstyle\sum_{i:\,p_{m\pi_i}=d}f^{t}_{m,O_i}=g_{mtd} && d\in D_m \label{dt:open}\\
+&\text{flow conservation at every state }(i,q),\ q>0;\quad
+ \textstyle\text{inflow}(\mathsf t)=\sum_dg_{mtd} \label{dt:cons}\\
+&\textstyle\sum_{a\in T_j}f^{t}_{ma}=\sum_dx_{mtdj} && j\in J. \label{dt:link}
+\end{align}
+No knapsack row and no ``some job has $p_{mj}=d$'' row are needed:
+
+\begin{proposition}
+In any solution with binary $g,x$, each batch arc $g_{mtd}=1$ carries a set
+$b=\{j:x_{mtdj}=1\}$ with $\sum_{j\in b}s_j\le S_m$ and $\max_{j\in b}p_{mj}=d$.
+\end{proposition}
+\begin{proof}
+The path \eqref{eq:path} leaves node $t$ at most once, so at most one $g_{mtd}$ is 1 and
+the copy $f^t$ is a unit flow. Decompose it into paths with weights $\lambda_P>0$,
+$\sum\lambda_P=1$. By \eqref{dt:link},
+$\sum_{P\ni j}\lambda_P=x_{mtdj}\in\{0,1\}$, so every path inserts \emph{the same}
+set $b$. A path fits in $S_m$, and by \eqref{dt:open} it opens with a job of time $d$
+that precedes all of $b$ in the order $\pi$, hence is its longest. If no batch starts at
+$t$, all flows are $0$ and so are the $x_{mt\cdot j}$.
+\end{proof}
+Conversely every schedule maps to a solution by routing each batch along its DP path.
+The price is size: one DP graph copy ($O(nB)$ arcs) per start time, i.e.
+$O(H\,nB)$ continuous variables per machine.
+
+\subsection{\textsc{DP-Mach}: one aggregate DP-flow per machine}
+\textsc{DP-Mach} keeps one DP graph per machine (with $B=\min(S_m,\sum_js_j)$) and a
+continuous flow $f_{ma}\in[0,n]$ that \emph{counts} batches:
+\begin{align}
+&\textstyle\sum_{i:\,p_{m\pi_i}=d}f_{m,O_i}=\sum_tg_{mtd} && d\in D_m \label{dm:open}\\
+&\text{conservation at every }(i,q),\ q>0;\quad\textstyle\text{inflow}(\mathsf t)=\sum_if_{m,O_i}\\
+&\textstyle\sum_{a\in T_j}f_{ma}=\sum_{t,d}x_{mtdj}\ (=1) && j\in J.
+\end{align}
+The flow states that the jobs can be partitioned into feasible batches whose duration
+profile matches the number of batch arcs of each length used---a valid condition that
+tightens the relaxation. Because it is pooled over all start times, it no longer ties
+individual jobs to individual arcs, so each batch arc also needs
+\begin{equation}
+\textstyle\sum_js_jx_{mtdj}\le S_mg_{mtd},\qquad
+\sum_{j:\,p_{mj}=d}x_{mtdj}\ge g_{mtd}.
+\end{equation}
+This gives $O(nB)$ flow variables per machine instead of $O(HnB)$, at the cost of
+explicit knapsack rows.
+
+\section{Comparison}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+ & \textsc{Matin} & \textsc{PosArc} & \textsc{DP-Time} & \textsc{DP-Mach}\\
+\midrule
+Machines / data & any $M$, real $p$ & any $M$, real $p$ & $M=2$, integer & $M=2$, integer\\
+Binaries & $Mn^2$ & $Mn(n+1)$ & $O(H|D_m|n)$ & $O(H|D_m|n)$\\
+Continuous & $O(Mn)$ & $O(Mn|A_m|)$ & $O(H\,nB)$ & $O(nB+Hn)$\\
+Precedence & big-$M$ & big-$M$ ($r_{jm}$) & buffer flow & buffer flow\\
+Capacity & knapsack & arc-flow/position & DP-flow/start & knapsack $+$ pooled DP\\
+Machine-1 idle & forbidden & forbidden & allowed & allowed\\
+\bottomrule
+\end{tabular}
+\caption{Structural comparison ($|A_m|=O(B|L|)$, $H$ = horizon).}
+\label{tab:cmp}
+\end{table}
+
+The position models are polynomial in $n$ and independent of the magnitude of the
+processing times, but their big-$M$ timing gives LP bounds close to the trivial load
+bound. The time-indexed models are pseudo-polynomial in $H$; in exchange the timing
+is a network (no big-$M$), the duration of a batch is an exact arc length instead of
+a lower bound, and the time windows prune assignments. Table~\ref{tab:res} reports
+the models on the two-machine test instances shipped with the code
+(\texttt{example1}: $n=10$, $S=10$; \texttt{example2}: $n=13$, $S=12$; Gurobi, 4
+threads, 300\,s limit).
+
+\input{results.tex}
+
+\section{Solution Extraction}
+All models return per-machine batch lists (\texttt{MatinBatch}) validated by
+\texttt{MatinResult.validate}, which checks partitions, capacities, durations,
+non-overlap and job-level precedence. The position models read only $x$ and
+recompute earliest start times with $P=\max_{j\in b}p_{mj}$ (the MILP only bounds
+batch times from below). The time-indexed models read the batches directly from the
+arcs with $x_{mtdj}=1$: start $t$, end $t+d$.
+
+\begin{thebibliography}{9}
+\bibitem{matin2017}
+H.~N.~Z. Matin, N. Salmasi, and O. Shahvari.
+\newblock Makespan minimization in flowshop batch processing problem with different
+  batch compositions on machines.
+\newblock \emph{Int.\ J.\ Production Economics}, 193:832--844, 2017.
+\bibitem{trindade2021}
+R.~S. Trindade, O.~C.~B. de Ara\'ujo, and M. Fampa.
+\newblock Arc-flow approach for single batch-processing machine scheduling.
+\newblock \emph{Computers \& Operations Research}, 134:105394, 2021.
+\end{thebibliography}
+
+\end{document}
